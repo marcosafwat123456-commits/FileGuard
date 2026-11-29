@@ -205,7 +205,9 @@ def check_extension_mismatch(filename: str, detected_type: dict) -> list:
             'category': 'File Spoofing',
             'explanation': f'The file has a non-executable extension ({ext}) but its raw byte header confirms it is a compiled {type_name}. This is a critical indicator of disguised malware.'
         })
-    elif expected_exts and ext and (ext not in expected_exts):
+    elif (expected_exts and ext and (ext not in expected_exts)
+          and not type_name.startswith(('ZIP', 'Plain Text', 'XML', 'HTML', 'RIFF', 'Microsoft', 'Legacy'))
+         ):
         # Mismatch between expected extensions and actual extension
         # Exclude benign zip derivatives like docx / jar if type is ZIP
         if not (type_name.startswith('ZIP') and ext in ['.docx', '.xlsx', '.pptx', '.jar', '.apk']):
@@ -231,6 +233,15 @@ def check_extension_mismatch(filename: str, detected_type: dict) -> list:
 
     return findings
 
+def _is_benign_ip(match: bytes) -> bool:
+    """Loopback, private and documentation addresses are not C2 indicators."""
+    m = re.search(rb'(\d+)\.(\d+)\.(\d+)\.(\d+)', match)
+    if not m:
+        return True
+    a, b = int(m.group(1)), int(m.group(2))
+    return (a in (0, 10, 127) or (a == 192 and b == 168) or (a == 172 and 16 <= b <= 31)
+            or (a == 169 and b == 254) or (a == 192 and b == 0))
+
 def scan_suspicious_patterns(data: bytes) -> list:
     """Scan raw byte stream for suspicious strings, shell invocations, and IOC patterns."""
     findings = []
@@ -240,6 +251,8 @@ def scan_suspicious_patterns(data: bytes) -> list:
     
     for item in SUSPICIOUS_PATTERNS:
         matches = item['pattern'].findall(scan_slice)
+        if item['title'].startswith('Direct IP Address'):
+            matches = [m for m in matches if not _is_benign_ip(m)]
         if matches:
             # Clean snippet for evidence
             evidence = []
@@ -318,3 +331,4 @@ def inspect_archive_contents(data: bytes, detected_type: dict) -> list:
         pass
         
     return findings
+
