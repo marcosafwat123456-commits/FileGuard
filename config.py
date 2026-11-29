@@ -14,6 +14,20 @@ class Config:
     
     # Database path (SQLite) - supports custom directory or Render persistent disk
     DATA_DIR = os.environ.get('FILEGUARD_DATA_DIR', os.path.join(BASE_DIR, 'data'))
+
+    # Serverless platforms (e.g. Vercel) mount the code read-only; only /tmp is
+    # writable. Fall back to a temp directory when the configured one is not writable.
+    try:
+        os.makedirs(DATA_DIR, exist_ok=True)
+        _probe = os.path.join(DATA_DIR, '.write_test')
+        with open(_probe, 'w') as _f:
+            _f.write('ok')
+        os.remove(_probe)
+    except OSError:
+        import tempfile
+        DATA_DIR = os.path.join(tempfile.gettempdir(), 'fileguard_data')
+        os.makedirs(DATA_DIR, exist_ok=True)
+
     DATABASE_PATH = os.path.join(DATA_DIR, 'fileguard.db')
     
     # Upload limits (16 MB maximum file size to ensure safe, responsive analysis)
