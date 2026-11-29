@@ -27,10 +27,9 @@ class Config:
     
     # Application details
     APP_NAME = "FileGuard"
-    APP_VERSION = "1.0.0"
+    APP_VERSION = "1.0.1"
     ENVIRONMENT = os.environ.get('FLASK_ENV', 'production' if os.environ.get('RENDER') else 'development')
 
     # Hosting platform networking (Render, AWS, Heroku provide the PORT environment variable)
     PORT = int(os.environ.get('PORT', 5000))
     HOST = os.environ.get('HOST', '0.0.0.0' if os.environ.get('PORT') or os.environ.get('RENDER') else '127.0.0.1')
-
