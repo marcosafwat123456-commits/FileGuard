@@ -93,12 +93,22 @@ class FileAnalyzer:
         # Rule Check B: Extension vs Magic mismatch
         findings.extend(check_extension_mismatch(filename, detected_type))
         
-        # Rule Check C: Entropy check as a heuristic finding
-        if entropy_info['score_impact'] > 0:
+        # Rule Check C: Entropy check as a heuristic finding.
+        # Compressed/encrypted-by-design formats (JPEG, PNG, ZIP, RAR, ...) naturally
+        # sit at high entropy, so entropy alone must not flag them as threats.
+        COMPRESSED_BY_DESIGN = (
+            'JPEG', 'PNG', 'GIF', 'WebP', 'ZIP', 'RAR', '7-Zip',
+            'GZIP', 'BZIP2', 'XZ', 'MPEG', 'MP4', 'PDF'
+        )
+        type_name = detected_type.get('type_name', '')
+        entropy_expected = detected_type.get('is_archive') or any(
+            t in type_name for t in COMPRESSED_BY_DESIGN
+        )
+        if entropy_info['score_impact'] > 0 and not entropy_expected:
             findings.append({
                 'rule_id': 'RULE-ENTROPY-01',
                 'title': f"Elevated Shannon Entropy ({entropy_val:.2f} / 8.00)",
-                'severity': 'HIGH' if entropy_val >= 7.4 else 'MEDIUM',
+                'severity': 'MEDIUM',  # entropy alone is a weak indicator; never HIGH on its own
                 'weight': entropy_info['score_impact'],
                 'category': 'Byte Randomness',
                 'explanation': f"{entropy_info['description']} High byte randomness suggests binary packing, compression, or cryptographic obfuscation used to conceal malicious payload logic."
@@ -115,13 +125,12 @@ class FileAnalyzer:
         
         # Check if critical rule was triggered
         has_critical = any(f.get('severity') == 'CRITICAL' for f in findings)
-        has_high = any(f.get('severity') == 'HIGH' for f in findings)
         
         if has_critical:
             risk_score = max(75, min(100, total_weight))
-        elif has_high:
-            risk_score = max(50, min(100, total_weight))
         else:
+            # Score is the sum of finding weights. Severity escalates only via
+            # CRITICAL findings; a lone HIGH/MEDIUM finding contributes its weight.
             risk_score = min(100, total_weight)
             
         # Determine Verdict
