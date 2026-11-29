@@ -16,6 +16,7 @@ from .heuristics import (
     check_extension_mismatch,
     scan_suspicious_patterns,
     inspect_archive_contents,
+    check_ransom_note,
     DANGEROUS_EXTENSIONS
 )
 
@@ -122,6 +123,9 @@ class FileAnalyzer:
         
         # Rule Check E: Archive container inspection
         findings.extend(inspect_archive_contents(data, detected_type))
+
+        # Rule Check F: Ransomware extortion note language
+        findings.extend(check_ransom_note(data))
         
         # 5. Risk Scoring & Threat Calculation
         total_weight = sum(f.get('weight', 10) for f in findings)
@@ -197,4 +201,3 @@ class FileAnalyzer:
                 'limitation': 'This analysis is educational and rule-based. It does not replace full endpoint antivirus or dynamic sandbox detonation, and cannot guarantee detection of all malware.'
             }
         }
-
