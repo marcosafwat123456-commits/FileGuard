@@ -15,7 +15,8 @@ from .heuristics import (
     check_filename_anomalies,
     check_extension_mismatch,
     scan_suspicious_patterns,
-    inspect_archive_contents
+    inspect_archive_contents,
+    DANGEROUS_EXTENSIONS
 )
 
 class FileAnalyzer:
@@ -96,22 +97,24 @@ class FileAnalyzer:
         # Rule Check C: Entropy check as a heuristic finding.
         # Compressed/encrypted-by-design formats (JPEG, PNG, ZIP, RAR, ...) naturally
         # sit at high entropy, so entropy alone must not flag them as threats.
-        COMPRESSED_BY_DESIGN = (
-            'JPEG', 'PNG', 'GIF', 'WebP', 'ZIP', 'RAR', '7-Zip',
-            'GZIP', 'BZIP2', 'XZ', 'MPEG', 'MP4', 'PDF'
-        )
+        # Entropy is only a meaningful signal for executables, scripts and
+        # unidentified extensionless blobs. Photos, PDFs, Office docs, audio, video,
+        # archives and other ordinary documents are high-entropy by design, so they
+        # never get an entropy finding (and never lose score points for it).
         type_name = detected_type.get('type_name', '')
-        entropy_expected = detected_type.get('is_archive') or any(
-            t in type_name for t in COMPRESSED_BY_DESIGN
+        entropy_relevant = (
+            detected_type.get('is_executable', False)
+            or ext in DANGEROUS_EXTENSIONS
+            or (type_name.startswith('Binary Data') and ext in ('.bin', '.dat'))
         )
-        if entropy_info['score_impact'] > 0 and not entropy_expected:
+        if entropy_info['score_impact'] >= 15 and entropy_relevant:
             findings.append({
                 'rule_id': 'RULE-ENTROPY-01',
                 'title': f"Elevated Shannon Entropy ({entropy_val:.2f} / 8.00)",
-                'severity': 'MEDIUM',  # entropy alone is a weak indicator; never HIGH on its own
+                'severity': 'MEDIUM',
                 'weight': entropy_info['score_impact'],
                 'category': 'Byte Randomness',
-                'explanation': f"{entropy_info['description']} High byte randomness suggests binary packing, compression, or cryptographic obfuscation used to conceal malicious payload logic."
+                'explanation': f"{entropy_info['description']} High byte randomness in an executable or unidentified binary suggests packing, compression, or cryptographic obfuscation used to conceal malicious payload logic."
             })
             
         # Rule Check D: Suspicious strings, shell patterns, LotL commands
@@ -194,3 +197,4 @@ class FileAnalyzer:
                 'limitation': 'This analysis is educational and rule-based. It does not replace full endpoint antivirus or dynamic sandbox detonation, and cannot guarantee detection of all malware.'
             }
         }
+
