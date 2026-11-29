@@ -139,6 +139,77 @@ SUSPICIOUS_PATTERNS = [
     }
 ]
 
+
+# Ransomware extortion note language. Single keywords (bitcoin, wallet, pay)
+# appear in ordinary documents, so a finding only fires when several distinct
+# extortion indicator groups co-occur in the same file.
+RANSOM_NOTE_INDICATORS = [
+    (re.compile(rb'(your|all)[^.\n]{0,60}(files|documents|data|photos|databases)[^.\n]{0,40}(encrypted|locked|encoded)', re.IGNORECASE),
+     'claims your files are encrypted/locked'),
+    (re.compile(rb'\b(ransom|decryption\s+key|decrypt\s+your|restore\s+your\s+files|recover\s+your\s+files)\b', re.IGNORECASE),
+     'ransom/decryption language'),
+    (re.compile(rb'\b(bitcoin|btc|monero|xmr)\b', re.IGNORECASE),
+     'cryptocurrency payment demand'),
+    (re.compile(rb'\b(wallet|payment\s+address)\b', re.IGNORECASE),
+     'payment wallet reference'),
+    (re.compile(rb'\bpay(ment)?\b[^.\n]{0,80}(decrypt|restore|recover|files|key|bitcoin|btc)|\b(bitcoin|btc)\b[^.\n]{0,60}\b(wallet|address|payment)\b', re.IGNORECASE),
+     'payment demand tied to file recovery'),
+    (re.compile(rb'\b(tor\s+browser|dark\s*web|\.onion)\b', re.IGNORECASE),
+     'Tor / dark web contact channel'),
+    (re.compile(rb'\b(permanently\s+(destroyed|deleted|lost)|[0-9]{1,3}\s*hours?\b[^.\n]{0,50}(pay|decrypt|destroy|delete)|deadline)\b', re.IGNORECASE),
+     'threat/deadline pressure language'),
+]
+
+def check_ransom_note(data: bytes) -> list:
+    """Detect ransomware extortion notes by co-occurring indicator groups.
+
+    Severity scales with the number of distinct indicator groups found:
+    2 groups -> MEDIUM, 3 -> HIGH, 4+ -> CRITICAL. A single keyword never fires.
+    """
+    findings = []
+    scan_slice = data[:4 * 1024 * 1024]
+    hits = []
+    for pattern, label in RANSOM_NOTE_INDICATORS:
+        m = pattern.search(scan_slice)
+        if m:
+            hits.append((label, m.group(0)))
+
+    count = len(hits)
+    if count < 2:
+        return findings
+
+    if count >= 4:
+        severity, weight = 'CRITICAL', 60
+    elif count == 3:
+        severity, weight = 'HIGH', 50
+    else:
+        severity, weight = 'MEDIUM', 25
+
+    evidence = []
+    for label, raw in hits[:4]:
+        try:
+            snippet = raw.decode('ascii', errors='ignore').strip()
+            if len(snippet) > 70:
+                snippet = snippet[:67] + '...'
+            if snippet:
+                evidence.append(f"{label}: '{snippet}'")
+        except Exception:
+            evidence.append(label)
+
+    findings.append({
+        'rule_id': 'RULE-RANSOM-NOTE-01',
+        'title': f'Ransomware Extortion Note Language ({count} indicator groups)',
+        'severity': severity,
+        'weight': weight,
+        'category': 'Ransomware Indicator',
+        'explanation': ('The file text combines multiple hallmark elements of a ransomware '
+                        'extortion note: claims that files are encrypted, a cryptocurrency '
+                        'payment demand, a wallet address, and threats or deadlines. '
+                        'Legitimate documents do not combine these elements.'),
+        'evidence': evidence
+    })
+    return findings
+
 def check_filename_anomalies(filename: str) -> list:
     """Detect suspicious filename tricks such as RTLO or double extensions."""
     findings = []
@@ -331,4 +402,3 @@ def inspect_archive_contents(data: bytes, detected_type: dict) -> list:
         pass
         
     return findings
-
